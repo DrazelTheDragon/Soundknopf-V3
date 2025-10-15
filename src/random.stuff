@@ -1,0 +1,314 @@
+void audio_task(void *parameter){
+  const TickType_t xDelay = 5 / portTICK_PERIOD_MS;
+  while (1){
+    audio.loop();
+    if (!audio.isRunning()) {
+      vTaskDelay( xDelay );
+    }
+  }
+}
+
+void audioInit() {
+  xTaskCreatePinnedToCore(
+    audio_task,             /* Function to implement the task */
+    "audioplay",           /* Name of the task */
+    5000,                  /* Stack size in words */
+    NULL,                  /* Task input parameter */
+    2 | portPRIVILEGE_BIT, /* Priority of the task */
+    NULL,                  /* Task handle. */
+    1                      /* Core where the task should run */
+  );
+}
+
+
+
+uint32_t countAllFilesInDir(const char* directory){
+  File root;
+  uint32_t count = 0;
+  //char directory[256];
+  char subFolder[256]="/";
+  
+  //strcpy(directory,in_directory);
+
+  root = SD.open(directory);
+  if (!root) {
+    Serial.printf("[%lum]Failed to open directory: %s\n", millis(), directory);
+    return count;
+  }
+
+  Serial.printf("[%lum]Opening directory: %s\n", millis(),directory);
+
+  while (true) {    
+    File entry = root.openNextFile();
+    if (!entry) {
+      #ifdef debug_Card
+        Serial.printf("[%lum]No more entrys in %s. File count: %lu\n",millis(), directory, count);
+      #endif
+      break;
+    }
+
+    if (entry.isDirectory()) {
+      if (strcmp(entry.name(),"System Volume Information")==0||strcmp(entry.name(),"FOUND.000")==0){
+        #ifdef debug_Card
+          Serial.printf("[%lum]Skipped folder: %s %s\n", millis(),directory, entry.name());
+        #endif
+        continue;
+      }
+
+      strcpy(subFolder,directory);
+      
+      
+      //adds a / at the end if missing
+      if(!(subFolder[strlen(subFolder)-1]=='/')){
+        #ifdef debug_Card
+          Serial.printf("[%lu] Missing / at the end %s ",millis(),subFolder);
+        #endif
+        strcat(subFolder,"/");
+        #ifdef debug_Card
+          Serial.printf("new string: %s\n",subFolder);
+        #endif
+      }
+
+      strcat(subFolder,entry.name());
+      
+      count += countAllFilesInDir(subFolder);
+      entry.close();
+      continue;
+    }
+    count++;
+
+    #ifdef debug_Card
+      Serial.printf("[%lum]File %lu: %s %s\n", millis(), count, directory, entry.name());
+    #endif
+    
+    entry.close();
+  }
+  root.close();
+  return count;
+}
+
+void countAllItemsInDir(const char* directory, uint32_t &FolderCount, uint32_t &FileCount){
+  File root;
+  char subFolder[256]="/";
+
+  root = SD.open(directory);
+  if (!root) {
+    Serial.printf("[%lum] Failed to open directory: %s", millis(), directory);
+    return;
+  }
+
+  while (true){
+    File entry = root.openNextFile();
+
+    if(!entry){// breake out oif the wihle ture loop when there aren't more items
+      break;
+    }
+    const char *entryname= entry.name();
+    if (entry.isDirectory()){
+      if(strcmp(entryname,"System Volume Information")==0||strcmp(entryname,"FOUND.000")==0||entryname[0]=='.'){
+        #ifdef debug_Card
+         Serial.printf("[%lum]Skipped folder: %s %s\n", millis(),directory, entryname);
+        #endif
+        continue;
+      }
+      FolderCount++;
+      #ifdef debug_Card
+        Serial.printf("[%lum]Folder %lu: %s %s\n", millis(), FolderCount, directory, entryname);
+      #endif
+
+      strcpy(subFolder,directory);
+
+      //adds a / at the end if missing
+      if(!(subFolder[strlen(subFolder)-1]=='/')){
+        #ifdef debug_Card
+          Serial.printf("[%lu] Missing / at the end %s ",millis(),subFolder);
+        #endif
+        strcat(subFolder,"/");
+        #ifdef debug_Card
+          Serial.printf("new string: %s\n",subFolder);
+        #endif
+      }
+
+      strcat(subFolder,entryname);
+
+      countAllItemsInDir(subFolder,FolderCount,FileCount);
+
+    }else{
+      if (entryname[0]=='.'||!(strcmp(entryname+(strlen(entryname)-4),".mp3")==0)){
+        Serial.printf("[%lum]Skipped file: %s %s\n", millis(),directory, entryname);
+        continue;
+      }
+      
+      FileCount++;
+      #ifdef debug_Card
+        Serial.printf("[%lum]File %lu: %s%s\n", millis(), FileCount, directory, entryname);
+      #endif
+    }
+    entry.close();
+  }
+  root.close();
+}
+
+
+
+uint32_t countFilesInDir(const char* directory) {
+  File root;
+  uint32_t count = 0;
+  root = SD.open(directory);
+  if (!root) {
+    Serial.printf("[%lum] Failed to open directory: %s", millis(), directory);
+    return count;
+  }
+
+  while (true) {
+    File entry = root.openNextFile();
+    if (!entry) {
+      // No more files
+      break;
+    }
+    if (entry.isDirectory()) {
+      // Skip directories for now
+      entry.close();
+      continue;
+    }
+    count++;
+
+    #ifdef debug_Card
+      Serial.printf("[%lum]File %lu: %s%s\n", millis(), count,directory, entry.name());
+    #endif
+    
+    entry.close();
+  }
+  root.close();
+  return count;
+}
+
+uint32_t countFoldersInDir(const char* directory){
+  File root;
+    uint32_t count = 0;
+
+    root = SD.open(directory);
+    if (!root) {
+        Serial.printf("[%lum] Failed to open directory: %s", millis(), directory);
+        return count;
+    }
+
+    while (true){
+        File entry = root.openNextFile();
+        if(!entry){
+            break;
+        }
+
+        if (!entry.isDirectory()){
+            entry.close();
+            continue;
+        }
+        const char *entryname= entry.name();
+        if (strcmp(entryname,"System Volume Information")==0||strcmp(entryname,"FOUND.000")==0||entryname[0]=='.'){
+          Serial.printf("[%lum]Skipped folder %lu: %s %s\n", millis(), count,directory, entry.name());
+          continue;
+        }
+
+        count++;
+        #ifdef debug_Card
+          Serial.printf("[%lum]Folder %lu: %s %s\n", millis(), count,directory, entry.name());
+        #endif
+        entry.close();
+
+    }
+    root.close();
+    return count;
+}
+
+
+void countItemsInDir(const char* directory, uint32_t &FolderCount, uint32_t &FileCount){
+  File root;
+
+  root = SD.open(directory);
+  if (!root) {
+    Serial.printf("[%lum] Failed to open directory: %s", millis(), directory);
+    return;
+  }
+
+  while (true){
+    File entry = root.openNextFile();
+
+    if(!entry){// breake out oif the wihle ture loop when there aren't more items
+      break;
+    }
+    const char *entryname= entry.name();
+    if (entry.isDirectory()){
+      if(strcmp(entryname,"System Volume Information")==0||strcmp(entryname,"FOUND.000")==0||entryname[0]=='.'){
+        #ifdef debug_Card
+          Serial.printf("[%lum]Skipped folder: %s %s\n", millis(),directory, entryname);
+        #endif
+        continue;
+      }
+      FolderCount++;
+      #ifdef debug_Card
+        Serial.printf("[%lum]Folder %lu: %s %s\n", millis(), FolderCount, directory, entryname);
+      #endif
+    }else{
+      if (entryname[0]=='.'||!(strcmp(entryname+(strlen(entryname)-4),".mp3")==0)){
+        #ifdef debug_Card
+          Serial.printf("[%lum]Skipped file: %s %s\n", millis(),directory, entryname);
+        #endif
+        continue;
+      }
+      
+      FileCount++;
+      #ifdef debug_Card
+        Serial.printf("[%lum]File %lu: %s%s\n", millis(), FileCount, directory, entryname);
+      #endif
+    }
+    entry.close();
+  }
+  root.close();
+}
+
+
+void IndexItemsInDir(const char* directory, uint32_t &FolderCount, uint32_t &FileCount){
+  File root;
+
+  root = SD.open(directory);
+  if (!root) {
+    Serial.printf("[%lum] Failed to open directory: %s", millis(), directory);
+    return;
+  }
+
+  while (true){
+    File entry = root.openNextFile();
+    itemsInFolder.clear();
+
+    if(!entry){// breake out oif the wihle ture loop when there aren't more items
+      break;
+    }
+    const char *entryname= entry.name();
+    if (entry.isDirectory()){
+      if(strcmp(entryname,"System Volume Information")==0||strcmp(entryname,"FOUND.000")==0||entryname[0]=='.'){
+        #ifdef debug_Card
+          Serial.printf("[%lum]Skipped folder: %s %s\n", millis(),directory, entryname);
+        #endif
+        continue;
+      }
+      itemsInFolder.push_back(entryname);
+      #ifdef debug_Card
+        Serial.printf("[%lum]Folder %lu: %s %s\n", millis(), FolderCount, directory, entryname);
+      #endif
+    }else{
+      if (entryname[0]=='.'||!(strcmp(entryname+(strlen(entryname)-4),".mp3")==0)){
+        #ifdef debug_Card
+          Serial.printf("[%lum]Skipped file: %s %s\n", millis(),directory, entryname);
+        #endif
+        continue;
+      }
+      
+      itemsInFolder.push_back(entryname);
+      #ifdef debug_Card
+        Serial.printf("[%lum]File %lu: %s%s\n", millis(), FileCount, directory, entryname);
+      #endif
+    }
+    entry.close();
+  }
+  root.close();
+}
